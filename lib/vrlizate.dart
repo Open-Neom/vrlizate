@@ -24,6 +24,7 @@ library;
 // ============ Core — Math ============
 export 'core/math/aabb.dart';
 export 'core/math/transform3d.dart';
+export 'core/math/two_bone_ik.dart';
 
 // ============ Core — Direct Native Interop (FFIgen Obj-C / JNI C-ABI) ============
 export 'core/interop/vr_direct_native_interop.dart';
@@ -95,6 +96,7 @@ export 'scene/pbr_material.dart';
 export 'scene/scene.dart';
 export 'scene/shadow.dart';
 export 'scene/texture.dart';
+export 'scene/vr_water_normal_synth.dart';
 export 'scene/vr_controller_avatar_node.dart';
 export 'scene/vr_controller_arm_model.dart';
 export 'scene/vrlizate_scene.dart';
