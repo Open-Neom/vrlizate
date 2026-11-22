@@ -38,6 +38,12 @@ export 'core/tracking/kabsch_horizon_aligner.dart';
 export 'core/tracking/kinematic_bone_chain.dart';
 export 'core/tracking/multiview_dlt_triangulator.dart';
 export 'core/tracking/temporal_landmark_stabilizer.dart';
+export 'core/tracking/vr_head_pose_fusion.dart';
+export 'core/tracking/vr_position_filter.dart';
+export 'core/tracking/vr_yaw_aligner.dart';
+
+// ============ Core — Performance & Thermal Governor ============
+export 'core/performance/vr_thermal_governor.dart';
 
 // ============ Core — Input ============
 export 'core/input/controller_state.dart';
@@ -56,6 +62,7 @@ export 'core/input/vr_core_motion_gyroscope.dart';
 export 'core/input/vr_emudra_engine.dart';
 export 'core/input/vr_input_arbiter.dart';
 export 'core/input/vr_input_event_bus.dart';
+export 'core/input/vr_pinch_aim_history.dart';
 export 'core/input/vr_sensor_capabilities.dart';
 export 'core/input/vr_spatial_input_state.dart';
 export 'core/input/vr_stick_edge_turn.dart';
