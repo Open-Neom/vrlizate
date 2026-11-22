@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 /// Texture for mapping images onto mesh surfaces.
 class VRTexture {
   final String name;
+  String? _assetPath;
   ui.Image? _image;
   int _width = 0;
   int _height = 0;
@@ -21,20 +22,23 @@ class VRTexture {
 
   VRTexture({
     this.name = 'texture',
+    String? assetPath,
     this.wrapS = TextureWrap.repeat,
     this.wrapT = TextureWrap.repeat,
     this.filter = TextureFilter.linear,
     this.repeatU = 1.0,
     this.repeatV = 1.0,
-  });
+  }) : _assetPath = assetPath;
 
   bool get isLoaded => _loaded;
+  String? get assetPath => _assetPath;
   ui.Image? get image => _image;
   int get width => _width;
   int get height => _height;
 
   /// Loads texture from asset path.
   Future<void> loadAsset(String assetPath) async {
+    _assetPath = assetPath;
     final data = await rootBundle.load(assetPath);
     final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
     final frame = await codec.getNextFrame();
