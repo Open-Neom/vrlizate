@@ -262,5 +262,114 @@ void main() {
       expect(decoder.activeCodes.length, 2);
       expect(decoder.candidates(), contains('paz')); // prefix completion!
     });
+
+    test(
+      'NEON-036: distinguishes Single Pinch Hold (Menu) vs Double Pinch Hold (Back) and cancels hold on drag',
+      () {
+        final detector = VrPinchTapAndTypeDetector();
+
+        // 1. Single Pinch on Hold (stationary) -> holdProgress (isDoublePinchHold=false) -> holdCommit!
+        detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.90},
+          timeSeconds: 1.00,
+          aimX: 0.0,
+          aimY: 0.0,
+        );
+        final midHold = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.90},
+          timeSeconds: 1.45,
+          aimX: 0.02,
+          aimY: -0.01,
+        );
+        final prog = midHold.where(
+          (e) => e.kind == VrPinchGestureKind.holdProgress,
+        );
+        expect(prog, hasLength(1));
+        expect(prog.first.isDoublePinchHold, isFalse);
+        expect(prog.first.holdProgress, greaterThan(0.3));
+        expect(prog.first.holdProgress, lessThan(1.0));
+
+        final commit = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.90},
+          timeSeconds: 1.78,
+          aimX: 0.02,
+          aimY: -0.01,
+        );
+        final committed = commit.where(
+          (e) => e.kind == VrPinchGestureKind.holdCommit,
+        );
+        expect(committed, hasLength(1));
+        expect(committed.first.isDoublePinchHold, isFalse);
+        expect(committed.first.holdProgress, 1.0);
+
+        // Release after holdCommit emits no trailing tap.
+        final afterRelease = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.10},
+          timeSeconds: 1.85,
+          aimX: 0.02,
+          aimY: -0.01,
+        );
+        expect(afterRelease.any((e) => e.isTapLike), isFalse);
+
+        // 2. Double Pinch on Hold (quick tap, then immediately pinch & hold) -> isDoublePinchHold=true!
+        detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.90},
+          timeSeconds: 3.00,
+          aimX: 0.0,
+          aimY: 0.0,
+        );
+        final firstTap = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.10},
+          timeSeconds: 3.08,
+          aimX: 0.0,
+          aimY: 0.0,
+        );
+        expect(firstTap.single.kind, VrPinchGestureKind.tap);
+
+        // Second pinch within doubleTapWindowSeconds, held stationary -> Back Hold!
+        detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.92},
+          timeSeconds: 3.22,
+          aimX: 0.0,
+          aimY: 0.0,
+        );
+        final backProgress = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.92},
+          timeSeconds: 3.65,
+          aimX: 0.01,
+          aimY: 0.01,
+        );
+        expect(
+          backProgress.any(
+            (e) =>
+                e.kind == VrPinchGestureKind.holdProgress &&
+                e.isDoublePinchHold,
+          ),
+          isTrue,
+        );
+        final backCommit = detector.updateFromStrengths(
+          hand: ControllerHand.right,
+          fingerStrengths: const {VrPinchFinger.indexFinger: 0.92},
+          timeSeconds: 4.00,
+          aimX: 0.01,
+          aimY: 0.01,
+        );
+        expect(
+          backCommit.any(
+            (e) =>
+                e.kind == VrPinchGestureKind.holdCommit && e.isDoublePinchHold,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

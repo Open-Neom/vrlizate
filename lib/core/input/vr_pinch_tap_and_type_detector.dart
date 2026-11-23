@@ -98,7 +98,15 @@ enum VrPinchGestureKind {
   dragUpdate,
 
   /// Pinch released after a [dragStart] (commits a Wordsphere stroke / ends drag).
-  dragEnd;
+  dragEnd,
+
+  /// Continuous charging progress (`0..1`) while holding a stationary pinch
+  /// (Single Pinch on Hold = in-hand Menu; Double Pinch on Hold = Back/Exit).
+  holdProgress,
+
+  /// Triggered once when a stationary Single Pinch Hold or Double Pinch Hold
+  /// reaches 100% (`holdCommitDurationSeconds`).
+  holdCommit;
 
   static VrPinchGestureKind? tryParse(Object? raw) {
     if (raw is VrPinchGestureKind) return raw;
@@ -336,6 +344,8 @@ class VrPinchEvent {
     required this.aimX,
     required this.aimY,
     required this.timestampSeconds,
+    this.holdProgress = 0.0,
+    this.isDoublePinchHold = false,
   });
 
   final ControllerHand hand;
@@ -347,8 +357,21 @@ class VrPinchEvent {
   final double aimY;
   final double timestampSeconds;
 
+  /// Normalized `0..1` charging progress for [VrPinchGestureKind.holdProgress]
+  /// and `1.0` for [VrPinchGestureKind.holdCommit].
+  final double holdProgress;
+
+  /// `true` when this hold event belongs to a **Double Pinch on Hold**
+  /// (tap + immediately pinch & hold → Back/Exit); `false` for a **Single Pinch
+  /// on Hold** (in-hand Menu charging → summon).
+  final bool isDoublePinchHold;
+
   bool get isTapLike =>
       kind == VrPinchGestureKind.tap || kind == VrPinchGestureKind.doubleTap;
+
+  bool get isHoldLike =>
+      kind == VrPinchGestureKind.holdProgress ||
+      kind == VrPinchGestureKind.holdCommit;
 
   bool get isActiveEvent => kind != VrPinchGestureKind.dragEnd;
 
@@ -362,6 +385,8 @@ class VrPinchEvent {
     'laserX': aimX,
     'laserY': aimY,
     'relativeToHead': true,
+    if (holdProgress > 0.0) 'holdProgress': holdProgress,
+    if (isDoublePinchHold) 'isDoublePinchHold': true,
   };
 
   /// Parses a [VrPinchEvent] back out of a `VrInputEvent.data` map.
@@ -379,6 +404,8 @@ class VrPinchEvent {
     final duration = (data['durationSec'] as num?)?.toDouble() ?? 0.0;
     final aimX = (data['laserX'] as num?)?.toDouble() ?? 0.0;
     final aimY = (data['laserY'] as num?)?.toDouble() ?? 0.0;
+    final holdProgress = (data['holdProgress'] as num?)?.toDouble() ?? 0.0;
+    final isDoublePinchHold = data['isDoublePinchHold'] == true;
     return VrPinchEvent(
       hand: hand,
       finger: finger,
@@ -388,6 +415,8 @@ class VrPinchEvent {
       aimX: aimX,
       aimY: aimY,
       timestampSeconds: timestampSeconds,
+      holdProgress: holdProgress,
+      isDoublePinchHold: isDoublePinchHold,
     );
   }
 }
@@ -406,6 +435,9 @@ class _PerHandPinchState {
 
   VrPinchFinger? activeFinger;
   bool dragging = false;
+  bool isSecondTapInPair = false;
+  bool holdCancelledByMotion = false;
+  bool holdCommitted = false;
   double pinchStartTime = 0.0;
   double anchorAimX = 0.0;
   double anchorAimY = 0.0;
@@ -415,6 +447,9 @@ class _PerHandPinchState {
   void reset() {
     activeFinger = null;
     dragging = false;
+    isSecondTapInPair = false;
+    holdCancelledByMotion = false;
+    holdCommitted = false;
     pinchStartTime = 0.0;
     anchorAimX = 0.0;
     anchorAimY = 0.0;
@@ -424,8 +459,10 @@ class _PerHandPinchState {
   }
 }
 
-/// Dual-hand, 4-finger **Pinch Tap**, **Pinch Drag/Glide**, and **Pinch Type**
-/// detector combining Schmitt-trigger hysteresis with pre-pinch aim rewind.
+/// Dual-hand, 4-finger **Pinch Tap**, **Double Pinch**, **Pinch on Hold**
+/// (in-hand Menu), **Double Pinch on Hold** (Back/Exit), **Pinch Drag/Glide**,
+/// and **Pinch Type** detector combining Schmitt-trigger hysteresis with
+/// pre-pinch aim rewind.
 ///
 /// Works identically across:
 /// - **Mobile MediaPipe 21-point hands** (`updateFromLandmarks21`),
@@ -437,7 +474,10 @@ class VrPinchTapAndTypeDetector {
     this.tapMaxDurationSeconds = 0.26,
     this.dragHoldDelaySeconds = 0.16,
     this.dragMinDisplacement = 0.045,
-    this.doubleTapWindowSeconds = 0.38,
+    this.doubleTapWindowSeconds = 0.42,
+    this.holdMinDelaySeconds = 0.22,
+    this.holdCommitDurationSeconds = 0.72,
+    this.holdMaxDisplacement = 0.11,
     this.aimRewindSeconds = 0.10,
   });
 
@@ -447,6 +487,9 @@ class VrPinchTapAndTypeDetector {
   final double dragHoldDelaySeconds;
   final double dragMinDisplacement;
   final double doubleTapWindowSeconds;
+  final double holdMinDelaySeconds;
+  final double holdCommitDurationSeconds;
+  final double holdMaxDisplacement;
   final double aimRewindSeconds;
 
   late final _PerHandPinchState _left = _PerHandPinchState(
@@ -538,6 +581,11 @@ class VrPinchTapAndTypeDetector {
         );
         state.activeFinger = bestFinger;
         state.dragging = false;
+        state.isSecondTapInPair =
+            state.lastTapFinger == bestFinger &&
+            (timeSeconds - state.lastTapTime) <= doubleTapWindowSeconds;
+        state.holdCancelledByMotion = false;
+        state.holdCommitted = false;
         state.pinchStartTime = timeSeconds;
         state.anchorAimX = rewound?.normalizedX ?? aimX;
         state.anchorAimY = rewound?.normalizedY ?? aimY;
@@ -552,6 +600,9 @@ class VrPinchTapAndTypeDetector {
     final dx = aimX - state.anchorAimX;
     final dy = aimY - state.anchorAimY;
     final displacement = math.sqrt(dx * dx + dy * dy);
+    if (displacement > holdMaxDisplacement) {
+      state.holdCancelledByMotion = true;
+    }
 
     if (currentStrength < openStrength) {
       // Pinch released!
@@ -568,10 +619,11 @@ class VrPinchTapAndTypeDetector {
             timestampSeconds: timeSeconds,
           ),
         );
-      } else {
+      } else if (!state.holdCommitted) {
         final isDouble =
-            state.lastTapFinger == currentFinger &&
-            (timeSeconds - state.lastTapTime) <= doubleTapWindowSeconds;
+            state.isSecondTapInPair ||
+            (state.lastTapFinger == currentFinger &&
+                (timeSeconds - state.lastTapTime) <= doubleTapWindowSeconds);
         events.add(
           VrPinchEvent(
             hand: hand,
@@ -591,6 +643,9 @@ class VrPinchTapAndTypeDetector {
       }
       state.activeFinger = null;
       state.dragging = false;
+      state.isSecondTapInPair = false;
+      state.holdCancelledByMotion = false;
+      state.holdCommitted = false;
       return events;
     }
 
@@ -639,6 +694,50 @@ class VrPinchTapAndTypeDetector {
           timestampSeconds: timeSeconds,
         ),
       );
+    }
+
+    // Stationary Pinch on Hold (in-hand Menu) or Double Pinch on Hold (Back/Exit).
+    if (!state.holdCancelledByMotion &&
+        !state.holdCommitted &&
+        elapsed >= holdMinDelaySeconds) {
+      final span = math.max(
+        0.05,
+        holdCommitDurationSeconds - holdMinDelaySeconds,
+      );
+      final progress = ((elapsed - holdMinDelaySeconds) / span).clamp(0.0, 1.0);
+      events.add(
+        VrPinchEvent(
+          hand: hand,
+          finger: currentFinger,
+          kind: VrPinchGestureKind.holdProgress,
+          strength: currentStrength,
+          durationSeconds: elapsed,
+          aimX: state.anchorAimX,
+          aimY: state.anchorAimY,
+          timestampSeconds: timeSeconds,
+          holdProgress: progress,
+          isDoublePinchHold: state.isSecondTapInPair,
+        ),
+      );
+      if (progress >= 1.0) {
+        state.holdCommitted = true;
+        state.lastTapFinger = null;
+        state.lastTapTime = -10.0;
+        events.add(
+          VrPinchEvent(
+            hand: hand,
+            finger: currentFinger,
+            kind: VrPinchGestureKind.holdCommit,
+            strength: currentStrength,
+            durationSeconds: elapsed,
+            aimX: state.anchorAimX,
+            aimY: state.anchorAimY,
+            timestampSeconds: timeSeconds,
+            holdProgress: 1.0,
+            isDoublePinchHold: state.isSecondTapInPair,
+          ),
+        );
+      }
     }
 
     return events;
