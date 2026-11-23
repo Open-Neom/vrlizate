@@ -131,6 +131,8 @@ class VrHandLandmarks21 {
     List<vm.Vector3>? worldLandmarks,
     this.confidence = 1.0,
     this.timestampMicros = 0,
+    this.measuredPalmDepthMeters,
+    this.measuredPinchDepthMeters,
   }) : assert(landmarks.length == 21, 'MediaPipe hand requires 21 landmarks'),
        landmarks = List<vm.Vector3>.unmodifiable(
          landmarks.map((p) => p.clone()),
@@ -167,6 +169,14 @@ class VrHandLandmarks21 {
 
   final double confidence;
   final int timestampMicros;
+
+  /// Optional per-hand metric palm distance (meters) sampled directly from the
+  /// ARCore 16-bit depth image at `wrist(0)` / `middleMCP(9)` in the same frame.
+  final double? measuredPalmDepthMeters;
+
+  /// Optional per-hand metric pinch midpoint distance (meters) sampled from the
+  /// ARCore 16-bit depth image at `(thumbTip(4) + indexTip(8)) / 2`.
+  final double? measuredPinchDepthMeters;
 
   /// Parses a native MediaPipe plugin hand map (`handedness`, `score`, `landmarks`,
   /// optional `worldLandmarks`). Returns `null` if malformed.
@@ -220,12 +230,20 @@ class VrHandLandmarks21 {
         ? rawScore.toDouble().clamp(0.0, 1.0)
         : 0.85;
 
+    double? parseValidDepth(Object? raw) {
+      if (raw is! num || !raw.isFinite) return null;
+      final d = raw.toDouble();
+      return (d >= 0.16 && d <= 2.20) ? d : null;
+    }
+
     return VrHandLandmarks21(
       hand: hand,
       landmarks: parsed,
       worldLandmarks: parsedWorld,
       confidence: score,
       timestampMicros: timestampMicros,
+      measuredPalmDepthMeters: parseValidDepth(map['arCorePalmDepthMeters']),
+      measuredPinchDepthMeters: parseValidDepth(map['arCorePinchDepthMeters']),
     );
   }
 
