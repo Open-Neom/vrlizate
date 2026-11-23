@@ -64,6 +64,7 @@ export 'core/input/vr_input_arbiter.dart';
 export 'core/input/vr_input_event_bus.dart';
 export 'core/input/vr_pinch_aim_history.dart';
 export 'core/input/vr_pinch_tap_and_type_detector.dart';
+export 'core/input/vr_hand_gesture_and_swim.dart';
 export 'core/input/vr_sensor_capabilities.dart';
 export 'core/input/vr_spatial_input_state.dart';
 export 'core/input/vr_stick_edge_turn.dart';
