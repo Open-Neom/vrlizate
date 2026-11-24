@@ -86,15 +86,26 @@ class VrCompactMudraSample {
     required ControllerHand hand,
     required VrEMudraCameraRole cameraRole,
     required List<vm.Vector3> landmarks21Normalized,
+    List<vm.Vector3>? worldLandmarks21,
     required double confidence,
     double palmDepthMeters = 0.50,
   }) {
-    final pts = landmarks21Normalized;
+    final normPts = landmarks21Normalized;
+    final pts =
+        (worldLandmarks21 != null && worldLandmarks21.length == 21)
+        ? worldLandmarks21
+        : normPts;
     final wrist = pts[0];
     final middleMcp = pts[9];
     final palmScale = math.max(0.035, (middleMcp - wrist).length);
     final palmCenter =
         (wrist + pts[5] + pts[9] + pts[13] + pts[17]) * (1.0 / 5.0);
+    // Always derive normalized [0..1] screen palm coordinates from normPts so
+    // bimanual spatial overlap (Dhyana / Anjali) stays accurate even when 3D
+    // isotropic worldLandmarks21 (centered at 0,0,0) drive curls & contacts.
+    final normPalmCenter =
+        (normPts[0] + normPts[5] + normPts[9] + normPts[13] + normPts[17]) *
+        (1.0 / 5.0);
 
     final cThumb = _computeThumbCurl(pts, palmScale);
     final cIndex = _computeFingerCurl(pts, 5, 6, 7, 8, palmScale);
@@ -156,8 +167,8 @@ class VrCompactMudraSample {
       pinkyCurl: cPinky,
       thumbContact: contact,
       palmZone: palmZone,
-      palmX: palmCenter.x.clamp(0.0, 1.0),
-      palmY: palmCenter.y.clamp(0.0, 1.0),
+      palmX: normPalmCenter.x.clamp(0.0, 1.0),
+      palmY: normPalmCenter.y.clamp(0.0, 1.0),
       palmDepthMeters: palmDepthMeters.clamp(0.15, 2.50),
       aimSteerX: aimX,
       aimForwardY: aimY,
