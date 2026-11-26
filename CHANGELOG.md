@@ -1,7 +1,11 @@
 # Changelog
 
-## 1.13.0 — 2026-10-20
+## 1.13.0 — 2026-11-25
 
+- Add `VrTwoBoneIkSolver` (analytic 2-bone limb IK) and `VrWaterNormalSynth` (procedural animated Fresnel water normals) to the core SDK, and retain `VRTexture.assetPath` for automatic GPU KTX2/Toksvig cooking.
+- Add core SLAM & comfort primitives: `VrPositionFilter` (Kalman rewind/replay), `VrYawAligner`, `VrHeadPoseFusion`, pre-pinch `VrAimHistory`, and proactive `VrDeviceThermalGovernor`.
+- Add 21-point hand tracking models & gesture detectors: `VrHandLandmarks21` (including per-hand ARCore metric palm & pinch depth fields), `VrPinchTapAndTypeDetector` (Tap, Drag, 4-finger pinch, Single Pinch Hold Menu & Double Pinch Hold Back), `VrPinchTypeWordDecoder`, hand posture/ademán classifier, and two-hand depth breaststroke swim locomotion detector.
+- Add compact ~42-byte `VrCompactMudraSample` edge-compute wire observation supporting isotropic `worldLandmarks21` alongside normalized screen palm UV for 1D/2D/3D multi-view fusion.
 - Add `VrCoreConstants` and `VrCoreTranslationConstants` centralizing protocol keys, ultrasonic/Wi-Fi sensing thresholds, and lens distortion defaults.
 - Add `VrDeviceCapabilityTier` (`ultraFlagship`, `balancedMidRange`, `accessibleEntryLevel`, `singlePhoneStandalone`), `VrUniversalQualityBudget`, and `VrUniversalEcosystemScaler` for automatic hardware classification and live frame-time adaptive scaling across all smartphones.
 - Add `VrGazeConstants` with deliberate gaze dwell (`2.6 s` default dwell, `1.6 s` minimum dwell, `0.35 s` stabilization delay) in `GazePointer` to prevent accidental gaze selections.
