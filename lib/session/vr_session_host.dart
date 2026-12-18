@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrScopedProvider;
 
 import 'vr_session.dart';
 
@@ -40,7 +41,7 @@ class VrSessionHost extends StatefulWidget {
   final void Function(Object error, StackTrace stack)? onError;
 
   static VrSessionController? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_VrSessionScope>()?.controller;
+      VrScopedProvider.maybeOf<VrSessionController>(context);
 
   static VrSessionController of(BuildContext context) {
     final controller = maybeOf(context);
@@ -212,8 +213,9 @@ class _VrSessionHostState extends State<VrSessionHost>
   }
 
   @override
-  Widget build(BuildContext context) => _VrSessionScope(
-    controller: _controller,
+  Widget build(BuildContext context) => VrScopedProvider<VrSessionController>(
+    value: _controller,
+    equals: identical,
     child: TickerMode(
       enabled: _active,
       child: Builder(
@@ -221,14 +223,4 @@ class _VrSessionHostState extends State<VrSessionHost>
       ),
     ),
   );
-}
-
-class _VrSessionScope extends InheritedWidget {
-  const _VrSessionScope({required this.controller, required super.child});
-
-  final VrSessionController controller;
-
-  @override
-  bool updateShouldNotify(_VrSessionScope oldWidget) =>
-      !identical(controller, oldWidget.controller);
 }
