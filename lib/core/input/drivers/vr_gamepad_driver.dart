@@ -54,6 +54,11 @@ class VrGamepadDriver implements VrInputDriver {
     valueKey: 0.0,
     pressedKey: false,
   };
+  final Map<String, dynamic> _semanticPayload = <String, dynamic>{
+    buttonKey: 'menu',
+    valueKey: 0.0,
+    pressedKey: false,
+  };
   final Map<String, dynamic> _stickPayload = <String, dynamic>{
     stickKey: VrGamepadStick.left,
     xKey: 0.0,
@@ -215,6 +220,23 @@ class VrGamepadDriver implements VrInputDriver {
       type: VrInputType.pointerMove,
       data: _pointerPayload,
       active: active,
+    );
+  }
+
+  /// Forwards a named semantic action from extended dual-hand controllers
+  /// (such as LinYuvo KS31 `+` Menu, `-` Settings, `L`/`←` Back, `SR`/`→`
+  /// Forward, `SL_L` Passthrough, `O` Mic, `L3` Sprint, or `ZL`/`SL_R` Grip)
+  /// without allocating per event.
+  bool updateSemanticAction(String actionId, bool pressed) {
+    final sink = _sink;
+    if (sink == null) return false;
+    _semanticPayload[buttonKey] = actionId;
+    _semanticPayload[valueKey] = pressed ? 1.0 : 0.0;
+    _semanticPayload[pressedKey] = pressed;
+    return sink.emit(
+      type: VrInputType.trigger,
+      data: _semanticPayload,
+      active: pressed,
     );
   }
 
