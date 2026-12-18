@@ -7,13 +7,14 @@ import '../components/vr_scene.dart';
 import '../core/camera/vr_camera.dart';
 import '../core/projection/stereoscopic_projection.dart';
 import '../utils/vr_math.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// Audio-reactive 360° VR universe built on `vrlizate`'s [VRScene], [VRCamera],
 /// and [StereoscopicProjection].
 ///
 /// Manages star particles, concentric pulsing rings, and star constellations
 /// driven by real-time audio amplitude, frequency, beat, phase, and coherence.
-class VrAudioReactive360Engine extends ChangeNotifier {
+class VrAudioReactive360Engine extends ChangeNotifier with VrSintReactiveMixin {
   final Random _random = Random();
 
   /// Underlying VR scene storing visual elements.

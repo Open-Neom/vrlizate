@@ -17,6 +17,7 @@ import '../input/vr_input_event_bus.dart';
 import '../input/vr_spatial_input_state.dart';
 import '../rendering/render_pass.dart';
 import '../../interaction/raycast.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// Main VR engine. Manages the game loop, scene, camera, and rendering.
 ///
@@ -28,7 +29,7 @@ import '../../interaction/raycast.dart';
 /// // In your widget:
 /// CustomPaint(painter: engine.stereoPainter)
 /// ```
-class VREngine extends ChangeNotifier {
+class VREngine extends ChangeNotifier with VrSintReactiveMixin {
   final Scene scene;
   final CameraRig cameraRig;
   late final RenderPass renderPass;

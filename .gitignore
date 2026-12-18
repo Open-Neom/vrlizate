@@ -27,3 +27,5 @@ Thumbs.db
 !lib/src/third_party/*.g.dart
 *.freezed.dart
 doc/api/
+
+pubspec_overrides.yaml
