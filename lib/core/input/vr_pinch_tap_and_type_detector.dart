@@ -1,9 +1,10 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'controller_state.dart' show ControllerHand;
-import 'vr_emudra_engine.dart'
+import 'vr_vmudra_engine.dart'
     show VrDigitCurlState, VrHandMudraSignature, VrThumbContactChannel;
 import 'vr_pinch_aim_history.dart';
 
@@ -60,7 +61,7 @@ enum VrPinchFinger {
 
   final String labelEs;
 
-  /// Corresponding eMudra thumb contact channel.
+  /// Corresponding vMudra thumb contact channel.
   VrThumbContactChannel get thumbContactChannel => switch (this) {
     VrPinchFinger.indexFinger => VrThumbContactChannel.indexTip,
     VrPinchFinger.middleFinger => VrThumbContactChannel.middleTip,
@@ -178,50 +179,38 @@ class VrHandLandmarks21 {
   /// ARCore 16-bit depth image at `(thumbTip(4) + indexTip(8)) / 2`.
   final double? measuredPinchDepthMeters;
 
+  static List<vm.Vector3>? _parseNativePoints(Object? points) {
+    final result = <vm.Vector3>[];
+    if (points is Float32List) {
+      if (points.length != 21 * 3) return null;
+      for (var i = 0; i < points.length; i += 3) {
+        final x = points[i], y = points[i + 1], z = points[i + 2];
+        if (!x.isFinite || !y.isFinite || !z.isFinite) return null;
+        result.add(vm.Vector3(x, y, z));
+      }
+      return result;
+    }
+    // Older plugins and the depth-enriched ARCore path send coordinate maps.
+    if (points is! List || points.length != 21) return null;
+    for (final point in points) {
+      if (point is! Map) return null;
+      final x = point['x'], y = point['y'], z = point['z'];
+      if (x is! num || y is! num || z is! num) return null;
+      if (!x.isFinite || !y.isFinite || !z.isFinite) return null;
+      result.add(vm.Vector3(x.toDouble(), y.toDouble(), z.toDouble()));
+    }
+    return result;
+  }
+
   /// Parses a native MediaPipe plugin hand map (`handedness`, `score`, `landmarks`,
   /// optional `worldLandmarks`). Returns `null` if malformed.
   static VrHandLandmarks21? fromNativeMap(
     Map<dynamic, dynamic> map, {
     int timestampMicros = 0,
   }) {
-    final rawPoints = map['landmarks'];
-    if (rawPoints is! List || rawPoints.length != 21) return null;
-    final parsed = <vm.Vector3>[];
-    for (final entry in rawPoints) {
-      if (entry is! Map) return null;
-      final x = entry['x'];
-      final y = entry['y'];
-      final z = entry['z'];
-      if (x is! num || y is! num || z is! num) return null;
-      if (!x.isFinite || !y.isFinite || !z.isFinite) return null;
-      parsed.add(vm.Vector3(x.toDouble(), y.toDouble(), z.toDouble()));
-    }
-
-    List<vm.Vector3>? parsedWorld;
-    final rawWorld = map['worldLandmarks'];
-    if (rawWorld is List && rawWorld.length == 21) {
-      final w = <vm.Vector3>[];
-      var valid = true;
-      for (final entry in rawWorld) {
-        if (entry is! Map) {
-          valid = false;
-          break;
-        }
-        final x = entry['x'];
-        final y = entry['y'];
-        final z = entry['z'];
-        if (x is! num || y is! num || z is! num) {
-          valid = false;
-          break;
-        }
-        if (!x.isFinite || !y.isFinite || !z.isFinite) {
-          valid = false;
-          break;
-        }
-        w.add(vm.Vector3(x.toDouble(), y.toDouble(), z.toDouble()));
-      }
-      if (valid) parsedWorld = w;
-    }
+    final parsed = _parseNativePoints(map['landmarks']);
+    if (parsed == null) return null;
+    final parsedWorld = _parseNativePoints(map['worldLandmarks']);
 
     final rawHand = (map['handedness'] ?? 'right').toString().toLowerCase();
     final hand = rawHand == 'left' ? ControllerHand.left : ControllerHand.right;
@@ -320,7 +309,7 @@ class VrHandLandmarks21 {
   bool get isRaised => palmCenterUv.y < 0.78;
 
   /// Converts this 21-point hand directly into a [VrHandMudraSignature] for
-  /// `VrEMudraEngine` fusion.
+  /// `VrVMudraEngine` fusion.
   VrHandMudraSignature toMudraSignature({double? depthMeters}) {
     final pts = worldLandmarks ?? landmarks;
     final scale = palmScale;
@@ -457,8 +446,10 @@ class _PerHandPinchState {
   bool holdCancelledByMotion = false;
   bool holdCommitted = false;
   double pinchStartTime = 0.0;
+  double? holdStartTime;
   double anchorAimX = 0.0;
   double anchorAimY = 0.0;
+  double? anchorDepthMeters;
   VrPinchFinger? lastTapFinger;
   double lastTapTime = -10.0;
 
@@ -469,8 +460,10 @@ class _PerHandPinchState {
     holdCancelledByMotion = false;
     holdCommitted = false;
     pinchStartTime = 0.0;
+    holdStartTime = null;
     anchorAimX = 0.0;
     anchorAimY = 0.0;
+    anchorDepthMeters = null;
     lastTapFinger = null;
     lastTapTime = -10.0;
     aimHistory.clear();
@@ -486,6 +479,17 @@ class _PerHandPinchState {
 /// - **Mobile MediaPipe 21-point hands** (`updateFromLandmarks21`),
 /// - **Desktop Estación Faro / coarse 2D hands** (`updateFromStrengths`).
 class VrPinchTapAndTypeDetector {
+  /// Virtual index clicks use the remaining optical gap, relative to the same
+  /// open-hand reference as [VrHandLandmarks21.pinchStrengthFor]. Both bounds
+  /// scale with the palm, independently of camera distance or handedness.
+  static const _pinchRange =
+      VrHandLandmarks21.openPinchRatio - VrHandLandmarks21.fullPinchRatio;
+  static const indexClickClose =
+      (VrHandLandmarks21.openPinchRatio * (1 - .75)) / _pinchRange;
+  // A small reopening past the entry boundary releases a soft pinch. This
+  // also preserves existing optical clicks that reopen to a strength of .32.
+  static const indexClickOpen =
+      (VrHandLandmarks21.openPinchRatio * (1 - .78)) / _pinchRange;
   VrPinchTapAndTypeDetector({
     this.closeStrength = 0.72,
     this.openStrength = 0.45,
@@ -564,6 +568,10 @@ class VrPinchTapAndTypeDetector {
     required double aimY,
     vm.Vector3? rayOrigin,
     vm.Vector3? rayDirection,
+    bool indexClick = false,
+    bool stationaryIndexShortcut = false,
+    bool allowHold = true,
+    double? depthMeters,
   }) {
     final state = _stateFor(hand);
     final events = <VrPinchEvent>[];
@@ -588,7 +596,8 @@ class VrPinchTapAndTypeDetector {
       double bestStrength = 0.0;
       for (final f in VrPinchFinger.values) {
         final s = (fingerStrengths[f] ?? 0.0).clamp(0.0, 1.0);
-        if (s >= closeStrength && s > bestStrength) {
+        final close = indexClick && f == VrPinchFinger.indexFinger ? indexClickClose : closeStrength;
+        if (s >= close && s > bestStrength) {
           bestStrength = s;
           bestFinger = f;
         }
@@ -605,6 +614,8 @@ class VrPinchTapAndTypeDetector {
         state.holdCancelledByMotion = false;
         state.holdCommitted = false;
         state.pinchStartTime = timeSeconds;
+        state.holdStartTime = allowHold ? timeSeconds : null;
+        state.anchorDepthMeters = depthMeters;
         state.anchorAimX = rewound?.normalizedX ?? aimX;
         state.anchorAimY = rewound?.normalizedY ?? aimY;
       }
@@ -612,17 +623,23 @@ class VrPinchTapAndTypeDetector {
     }
 
     final currentFinger = state.activeFinger!;
+    final shortcutIndex =
+        stationaryIndexShortcut && currentFinger == VrPinchFinger.indexFinger;
     final currentStrength =
         (fingerStrengths[currentFinger] ?? 0.0).clamp(0.0, 1.0);
     final elapsed = math.max(0.0, timeSeconds - state.pinchStartTime);
     final dx = aimX - state.anchorAimX;
     final dy = aimY - state.anchorAimY;
-    final displacement = math.sqrt(dx * dx + dy * dy);
+    final planar = math.sqrt(dx * dx + dy * dy);
+    final displacement = shortcutIndex && depthMeters != null && state.anchorDepthMeters != null
+        ? math.max(planar, (depthMeters - state.anchorDepthMeters!).abs())
+        : planar;
     if (displacement > holdMaxDisplacement) {
       state.holdCancelledByMotion = true;
     }
 
-    if (currentStrength < openStrength) {
+    final open = indexClick && currentFinger == VrPinchFinger.indexFinger ? indexClickOpen : openStrength;
+    if (currentStrength < open) {
       // Pinch released!
       if (state.dragging) {
         events.add(
@@ -637,7 +654,8 @@ class VrPinchTapAndTypeDetector {
             timestampSeconds: timeSeconds,
           ),
         );
-      } else if (!state.holdCommitted) {
+      } else if (!state.holdCommitted &&
+          (!shortcutIndex || elapsed < holdCommitDurationSeconds)) {
         final isDouble =
             state.isSecondTapInPair ||
             (state.lastTapFinger == currentFinger &&
@@ -669,9 +687,19 @@ class VrPinchTapAndTypeDetector {
 
     // Pinch remains held: check transition into Drag / Wordsphere Glide!
     if (!state.dragging) {
-      if (elapsed >= dragHoldDelaySeconds ||
-          displacement >= dragMinDisplacement) {
+      // Reaching across the palm to another finger moves the measured palm
+      // even with a steady laser. Allow 8% of depth during optical closure
+      // (32 mm at 40 cm). Retain precise dragging for typing and other inputs.
+      final closing = indexClick && currentFinger == VrPinchFinger.indexFinger &&
+          elapsed <= tapMaxDurationSeconds;
+      final dragThreshold = closing
+          ? math.max(dragMinDisplacement, math.min(.08, holdMaxDisplacement))
+          : dragMinDisplacement;
+      if ((!shortcutIndex || !state.holdCommitted) &&
+          ((!shortcutIndex && elapsed >= dragHoldDelaySeconds) ||
+              displacement >= dragThreshold)) {
         state.dragging = true;
+        if (shortcutIndex) state.holdCancelledByMotion = true;
         events.add(
           VrPinchEvent(
             hand: hand,
@@ -714,22 +742,30 @@ class VrPinchTapAndTypeDetector {
       );
     }
 
-    // Stationary Pinch on Hold (in-hand Menu) or Double Pinch on Hold (Back/Exit).
+    // A folded finger may stay against the thumb while the index aims.
+    // Only count uninterrupted time outside that pose towards Apps/Settings.
+    // Keep the original press clock for taps: dropping aim after a long rest
+    // must never manufacture a short click or commit a partially charged hold.
+    if (!allowHold) {
+      state.holdStartTime = null;
+      return events;
+    }
+    final held = timeSeconds - (state.holdStartTime ??= timeSeconds);
     if (!state.holdCancelledByMotion &&
         !state.holdCommitted &&
-        elapsed >= holdMinDelaySeconds) {
+        held >= holdMinDelaySeconds) {
       final span = math.max(
         0.05,
         holdCommitDurationSeconds - holdMinDelaySeconds,
       );
-      final progress = ((elapsed - holdMinDelaySeconds) / span).clamp(0.0, 1.0);
+      final progress = ((held - holdMinDelaySeconds) / span).clamp(0.0, 1.0);
       events.add(
         VrPinchEvent(
           hand: hand,
           finger: currentFinger,
           kind: VrPinchGestureKind.holdProgress,
           strength: currentStrength,
-          durationSeconds: elapsed,
+          durationSeconds: held,
           aimX: state.anchorAimX,
           aimY: state.anchorAimY,
           timestampSeconds: timeSeconds,
@@ -747,7 +783,7 @@ class VrPinchTapAndTypeDetector {
             finger: currentFinger,
             kind: VrPinchGestureKind.holdCommit,
             strength: currentStrength,
-            durationSeconds: elapsed,
+            durationSeconds: held,
             aimX: state.anchorAimX,
             aimY: state.anchorAimY,
             timestampSeconds: timeSeconds,

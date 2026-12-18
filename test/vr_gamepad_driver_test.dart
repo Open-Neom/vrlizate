@@ -128,5 +128,26 @@ void main() {
       expect(arbiter.pool.totalAcquisitions, acquisitionsBeforeDetach);
       expect(arbiter.pool.inUseCount, 0);
     });
+
+    test('emits head-relative pointer moves and recenter pulses without leaks', () {
+      arbiter.attachDriver(driver);
+      final spatial = VrSpatialInputState();
+      arbiter.addListener(spatial.handleEvent);
+
+      expect(driver.updatePointer(0.45, -0.30, active: true), isTrue);
+      expect(spatial.pointerActive, isTrue);
+      expect(spatial.pointerSource, VrInputSource.gamepad);
+      expect(events.last.type, VrInputType.pointerMove);
+      expect(events.last.x, closeTo(0.45, 1e-6));
+      expect(events.last.y, closeTo(-0.30, 1e-6));
+
+      expect(driver.pulseRecenter(), isTrue);
+      expect(events.last.type, VrInputType.recenter);
+      expect(spatial.pointerActive, isFalse);
+
+      expect(driver.updatePointer(0.0, 0.0, active: false), isTrue);
+      expect(events.last.active, isFalse);
+      expect(arbiter.pool.inUseCount, 0);
+    });
   });
 }

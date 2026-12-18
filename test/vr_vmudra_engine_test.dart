@@ -42,9 +42,188 @@ void main() {
     });
   });
 
-  group('VrEMudraEngine — Cyberneom eMudras & Tri-Camera Multi-View Fusion', () {
+  group('VrVMudraEngine — Cyberneom vMudras & Tri-Camera Multi-View Fusion', () {
+    test('pinches use the contacted digit and preserve competing gestures', () {
+      const arched = VrDigitCurlState.arched;
+      const folded = VrDigitCurlState.folded;
+      const extended = VrDigitCurlState.extended;
+      final engine = VrVMudraEngine();
+      VrHandMudraSignature pose(
+        VrThumbContactChannel contact, {
+        ControllerHand hand = ControllerHand.right,
+        VrDigitCurlState index = folded,
+        VrDigitCurlState middle = folded,
+        VrDigitCurlState ring = folded,
+        VrDigitCurlState little = folded,
+        VrPalmOrientationZone zone = VrPalmOrientationZone.forward,
+        double roll = 0,
+      }) => VrHandMudraSignature(
+        hand: hand,
+        thumb: arched,
+        index: index,
+        middle: middle,
+        ring: ring,
+        little: little,
+        thumbContact: contact,
+        palmZone: zone,
+        wristRollRadians: roll,
+      );
+      VrCanonicalVMudra classify(
+        VrHandMudraSignature right, {
+        VrHandMudraSignature? left,
+      }) => engine
+          .classifyObservation(
+            VrVMudraCameraObservation(
+              rightHand: right,
+              leftHand: left,
+              cameraRole: VrVMudraCameraRole.joystickUpward,
+              confidence: .9,
+              bimanualSpanMeters: left == null ? null : .3,
+            ),
+          )
+          .mudra;
+
+      const idx = VrThumbContactChannel.indexTip;
+      const mid = VrThumbContactChannel.middleTip;
+      for (final zone in VrPalmOrientationZone.values) {
+        for (var free = 0; free < 8; free++) {
+          final free1 = free & 1 != 0 ? extended : folded;
+          final free2 = free & 2 != 0 ? extended : folded;
+          final free3 = free & 4 != 0 ? extended : folded;
+          expect(
+            classify(
+              pose(
+                idx,
+                index: arched,
+                middle: free1,
+                ring: free2,
+                little: free3,
+                zone: zone,
+              ),
+            ),
+            VrCanonicalVMudra.gyanConfirm,
+          );
+          expect(
+            classify(
+              pose(
+                mid,
+                index: free1,
+                middle: arched,
+                ring: free2,
+                little: free3,
+                zone: zone,
+              ),
+            ),
+            VrCanonicalVMudra.akashInvoke,
+          );
+        }
+      }
+      expect(classify(pose(idx, index: extended)), VrCanonicalVMudra.none);
+      expect(classify(pose(mid, middle: extended)), VrCanonicalVMudra.none);
+      expect(
+        classify(pose(VrThumbContactChannel.none, index: arched)),
+        VrCanonicalVMudra.none,
+      );
+      expect(
+        classify(pose(idx, index: arched, roll: .5)),
+        VrCanonicalVMudra.gyanConfirm,
+      );
+      final leftPinch = pose(idx, hand: ControllerHand.left, index: arched);
+      expect(
+        classify(pose(idx, index: arched), left: leftPinch),
+        VrCanonicalVMudra.pranaTelescopeZoom,
+      );
+      for (final contact in [idx, mid]) {
+        expect(classify(pose(contact)), VrCanonicalVMudra.telarWeaveGrab);
+        expect(
+          classify(pose(contact), left: leftPinch),
+          VrCanonicalVMudra.telarWeaveGrab,
+        );
+        expect(
+          classify(
+            pose(contact),
+            left: pose(contact, hand: ControllerHand.left),
+          ),
+          VrCanonicalVMudra.telarWeaveGrab,
+        );
+      }
+    });
+
+    test('the dial needs a twist during the same pinch on the same camera', () {
+      final engine = VrVMudraEngine(activationConfirmFrames: 1);
+      const visor = VrVMudraCameraRole.visorUltraWide;
+      const joystick = VrVMudraCameraRole.joystickUpward;
+      VrVMudraCameraObservation sample(
+        double roll, {
+        VrVMudraCameraRole camera = visor,
+        ControllerHand hand = ControllerHand.right,
+        bool pinch = true,
+        int time = 0,
+      }) {
+        final pose = VrHandMudraSignature.fromCoarsePose(
+          hand: hand,
+          isPinching: pinch,
+          wristRollRadians: roll,
+        );
+        return VrVMudraCameraObservation(
+          cameraRole: camera,
+          confidence: .95,
+          leftHand: hand == ControllerHand.left ? pose : null,
+          rightHand: hand == ControllerHand.right ? pose : null,
+          timestampMicros: time,
+        );
+      }
+
+      VrVMudraFusionState fuse(VrVMudraCameraObservation obs) =>
+          engine.fuseObservations([obs]);
+      const pinch = VrCanonicalVMudra.gyanConfirm;
+      const dial = VrCanonicalVMudra.suryaTuningDial;
+
+      expect(engine.classifyObservation(sample(3)).mudra, pinch);
+      expect(
+        engine.classifyObservation(sample(3), pinchRollDeltaRadians: -.6).mudra,
+        dial,
+      );
+      expect(fuse(sample(3.05)).activeMudra, pinch);
+      expect(
+        fuse(sample(-3.10)).activeMudra,
+        pinch,
+      ); // Wrapped, only ~0.13 rad.
+      final turned = fuse(sample(-2.60));
+      expect(turned.activeMudra, dial);
+      expect(turned.dialValue, inExclusiveRange(.3, .5));
+      expect(
+        fuse(sample(3.05)).activeMudra,
+        dial,
+      ); // Back to neutral while held.
+      expect(
+        fuse(sample(1.4, pinch: false)).activeMudra,
+        VrCanonicalVMudra.none,
+      );
+      expect(fuse(sample(1.4)).activeMudra, pinch);
+      expect(fuse(sample(-1.4, hand: ControllerHand.left)).activeMudra, pinch);
+      expect(fuse(sample(2.7, camera: joystick)).activeMudra, pinch);
+      final twoAngles = engine.fuseObservations([
+        sample(.1),
+        sample(2.7, camera: joystick),
+      ]);
+      expect(twoAngles.activeMudra, pinch);
+
+      engine.fuseObservations([]);
+      expect(fuse(sample(.9, time: 1000000)).activeMudra, pinch);
+      expect(
+        fuse(sample(-.9, time: 2000000)).activeMudra,
+        pinch,
+      ); // New acquisition.
+      final negative = fuse(sample(-1.5, time: 2040000));
+      expect(negative.activeMudra, dial);
+      expect(negative.dialValue, lessThan(0));
+      engine.reset();
+      expect(fuse(sample(1.5)).activeMudra, pinch);
+    });
+
     test('Tri-Camera consensus boosts confidence above single occluded camera', () {
-      final engine = VrEMudraEngine(activationConfirmFrames: 1);
+      final engine = VrVMudraEngine(activationConfirmFrames: 1);
       final gyanRight = VrHandMudraSignature.fromCoarsePose(
         hand: ControllerHand.right,
         isPinching: true,
@@ -53,43 +232,46 @@ void main() {
 
       // Single Joystick camera at moderate confidence (0.58 * 0.84 = 0.487)
       final singleState = engine.fuseObservations([
-        VrEMudraCameraObservation(
-          cameraRole: VrEMudraCameraRole.joystickUpward,
+        VrVMudraCameraObservation(
+          cameraRole: VrVMudraCameraRole.joystickUpward,
           confidence: 0.58,
           rightHand: gyanRight,
         ),
       ]);
-      expect(singleState.activeMudra, VrCanonicalEMudra.gyanConfirm);
+      expect(singleState.activeMudra, VrCanonicalVMudra.gyanConfirm);
       expect(singleState.isMultiCameraVerified, isFalse);
 
       // Tri-Camera agreement (Visor Ultra-Wide + Joystick Upward + PC Estación Faro)
       final triState = engine.fuseObservations([
-        VrEMudraCameraObservation(
-          cameraRole: VrEMudraCameraRole.visorUltraWide,
+        VrVMudraCameraObservation(
+          cameraRole: VrVMudraCameraRole.visorUltraWide,
           confidence: 0.62,
           rightHand: gyanRight,
         ),
-        VrEMudraCameraObservation(
-          cameraRole: VrEMudraCameraRole.joystickUpward,
+        VrVMudraCameraObservation(
+          cameraRole: VrVMudraCameraRole.joystickUpward,
           confidence: 0.58,
           rightHand: gyanRight,
         ),
-        VrEMudraCameraObservation(
-          cameraRole: VrEMudraCameraRole.desktopFaro,
+        VrVMudraCameraObservation(
+          cameraRole: VrVMudraCameraRole.desktopFaro,
           confidence: 0.68,
           rightHand: gyanRight,
         ),
       ]);
 
-      expect(triState.activeMudra, VrCanonicalEMudra.gyanConfirm);
+      expect(triState.activeMudra, VrCanonicalVMudra.gyanConfirm);
       expect(triState.isTriCameraVerified, isTrue);
       expect(triState.fusedConfidence, greaterThan(singleState.fusedConfidence + 0.35));
       expect(triState.fusedConfidence, greaterThan(0.90));
-      expect(triState.toInputEvent()?.type, VrInputType.select);
+      final event = triState.toInputEvent()!;
+      expect(event.type, VrInputType.select);
+      expect(event.vMudraId, VrCanonicalVMudra.gyanConfirm.name);
+      expect(event.data?['vmudra'], event.vMudraId);
     });
 
-    test('Prana Telescope eMudra sweeps S25 zoom smoothly from 0.6x to 100x', () {
-      final engine = VrEMudraEngine(
+    test('Prana Telescope vMudra sweeps S25 zoom smoothly from 0.6x to 100x', () {
+      final engine = VrVMudraEngine(
         activationConfirmFrames: 1,
         zoomSmoothingAlpha: 1.0,
       );
@@ -105,8 +287,8 @@ void main() {
       // Narrow span (0.08 m) -> 0.6x Ultra-Wide / Eyefish
       final narrow = engine.fuseObservations(
         [
-          VrEMudraCameraObservation(
-            cameraRole: VrEMudraCameraRole.desktopFaro,
+          VrVMudraCameraObservation(
+            cameraRole: VrVMudraCameraRole.desktopFaro,
             confidence: 0.85,
             leftHand: leftPinch,
             rightHand: rightPinch,
@@ -116,14 +298,14 @@ void main() {
         minZoomRatio: 0.6,
         maxZoomRatio: 100.0,
       );
-      expect(narrow.activeMudra, VrCanonicalEMudra.pranaTelescopeZoom);
+      expect(narrow.activeMudra, VrCanonicalVMudra.pranaTelescopeZoom);
       expect(narrow.targetZoomRatio, closeTo(0.6, 1e-3));
 
       // Wide bimanual span (0.52 m) -> 100x Space Zoom
       final wide = engine.fuseObservations(
         [
-          VrEMudraCameraObservation(
-            cameraRole: VrEMudraCameraRole.desktopFaro,
+          VrVMudraCameraObservation(
+            cameraRole: VrVMudraCameraRole.desktopFaro,
             confidence: 0.85,
             leftHand: leftPinch,
             rightHand: rightPinch,
@@ -133,14 +315,14 @@ void main() {
         minZoomRatio: 0.6,
         maxZoomRatio: 100.0,
       );
-      expect(wide.activeMudra, VrCanonicalEMudra.pranaTelescopeZoom);
+      expect(wide.activeMudra, VrCanonicalVMudra.pranaTelescopeZoom);
       expect(wide.targetZoomRatio, closeTo(100.0, 1e-2));
     });
 
-    test('supports custom combinatorial Cyberneom eMudra registration', () {
-      final engine = VrEMudraEngine(activationConfirmFrames: 1);
+    test('supports custom combinatorial Cyberneom vMudra registration', () {
+      final engine = VrVMudraEngine(activationConfirmFrames: 1);
       engine.registerCustomMudra(
-        const VrCustomEMudraBinding(
+        const VrCustomVMudraBinding(
           id: 'kryptos_triad',
           displayName: 'Sintonía del Verbo',
           rightPatternCode: 'R:E-A-E-F-E@idx',
@@ -159,13 +341,13 @@ void main() {
       );
 
       final res = engine.fuseObservations([
-        const VrEMudraCameraObservation(
-          cameraRole: VrEMudraCameraRole.visorUltraWide,
+        const VrVMudraCameraObservation(
+          cameraRole: VrVMudraCameraRole.visorUltraWide,
           confidence: 0.80,
           rightHand: customRight,
         ),
       ]);
-      expect(res.activeMudra, VrCanonicalEMudra.custom);
+      expect(res.activeMudra, VrCanonicalVMudra.custom);
       expect(res.customMudraId, 'kryptos_triad');
     });
 

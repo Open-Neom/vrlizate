@@ -3,16 +3,16 @@ import 'dart:math' as math;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'controller_state.dart' show ControllerHand;
-import 'vr_emudra_engine.dart'
+import 'vr_vmudra_engine.dart'
     show
         VrDigitCurlState,
-        VrEMudraCameraRole,
+        VrVMudraCameraRole,
         VrHandMudraSignature,
         VrPalmOrientationZone,
         VrThumbContactChannel;
 import 'vr_hand_gesture_and_swim.dart' show VrHandPosture;
 
-/// Ultra-compact (`~42 bytes` on wire) edge-computed 5-digit eMudra
+/// Ultra-compact (`~42 bytes` on wire) edge-computed 5-digit vMudra
 /// observation produced locally on ANY camera node:
 /// - **`C1` (`visorUltraWide`)** — 1D / 2D / 3D Visor smartphone camera,
 /// - **`C3` (`joystickUpward`)** — 2D-A / 3D Smartphone Joystick upward camera,
@@ -20,7 +20,7 @@ import 'vr_hand_gesture_and_swim.dart' show VrHandPosture;
 ///
 /// Carrying continuous 5-digit curls, thumb-contact channel, palm zone, index
 /// compass vector, and knuckle-relative Finger-Walk phase avoids transmitting
-/// raw 42-point 3D skeletons over Wi-Fi/LAN while enabling full **243+ eMudra**
+/// raw 42-point 3D skeletons over Wi-Fi/LAN while enabling full **243+ vMudra**
 /// per-digit multi-camera fusion and 0-cut handoffs across 1D, 2D, and 3D.
 class VrCompactMudraSample {
   const VrCompactMudraSample({
@@ -45,7 +45,7 @@ class VrCompactMudraSample {
   });
 
   final ControllerHand hand;
-  final VrEMudraCameraRole cameraRole;
+  final VrVMudraCameraRole cameraRole;
   final double confidence;
 
   /// Continuous normalized finger curls (`0.0` straight .. `1.0` folded).
@@ -80,21 +80,53 @@ class VrCompactMudraSample {
       (1.0 - (thumbCurl + indexCurl + middleCurl + ringCurl + pinkyCurl) / 5.0)
           .clamp(0.0, 1.0);
 
-  /// Extracts a compact multi-view eMudra observation directly from MediaPipe
+  /// Whether the wrist and knuckles span a palm in the supplied coordinates.
+  /// This uses all three axes. An edge-on metric hand keeps its width in Z;
+  /// a flat projection with coincident knuckles cannot establish a fingertip
+  /// contact. The area ratio is independent of hand size and camera rotation.
+  static bool hasUsablePalmGeometry(List<vm.Vector3> points) {
+    if (points.length != 21) return false;
+    final wrist = points[0], middle = points[9];
+    final index = points[5], little = points[17];
+    final ax = little.x - index.x,
+        ay = little.y - index.y,
+        az = little.z - index.z;
+    final bx = middle.x - wrist.x,
+        by = middle.y - wrist.y,
+        bz = middle.z - wrist.z;
+    final across2 = ax * ax + ay * ay + az * az;
+    final along2 = bx * bx + by * by + bz * bz;
+    final longer2 = math.max(across2, along2);
+    final dot = ax * bx + ay * by + az * bz;
+    // Reject a palm with less than 12% of its longer baseline observable
+    // perpendicular to that baseline. Typical front-facing palms are far wider.
+    return longer2.isFinite &&
+        longer2 > 1e-10 &&
+        across2 * along2 - dot * dot > .0144 * longer2 * longer2;
+  }
+
+  /// Extracts a compact multi-view vMudra observation directly from MediaPipe
   /// 21-point normalized landmarks (`0 = wrist`, `4 = thumb`, `8/12/16/20 = tips`).
   factory VrCompactMudraSample.fromLandmarks21({
     required ControllerHand hand,
-    required VrEMudraCameraRole cameraRole,
+    required VrVMudraCameraRole cameraRole,
     required List<vm.Vector3> landmarks21Normalized,
     List<vm.Vector3>? worldLandmarks21,
     required double confidence,
     double palmDepthMeters = 0.50,
   }) {
     final normPts = landmarks21Normalized;
-    final pts =
-        (worldLandmarks21 != null && worldLandmarks21.length == 21)
-        ? worldLandmarks21
-        : normPts;
+    final metricValid =
+        worldLandmarks21 != null && hasUsablePalmGeometry(worldLandmarks21);
+    if (!metricValid && !hasUsablePalmGeometry(normPts)) {
+      return VrCompactMudraSample.fromCoarsePose(
+        hand: hand,
+        cameraRole: cameraRole,
+        confidence: 0,
+        palmDepthMeters: palmDepthMeters,
+      );
+    }
+    final pts = metricValid ? worldLandmarks21 : normPts;
     final wrist = pts[0];
     final middleMcp = pts[9];
     final palmScale = math.max(0.035, (middleMcp - wrist).length);
@@ -103,9 +135,10 @@ class VrCompactMudraSample {
     // Always derive normalized [0..1] screen palm coordinates from normPts so
     // bimanual spatial overlap (Dhyana / Anjali) stays accurate even when 3D
     // isotropic worldLandmarks21 (centered at 0,0,0) drive curls & contacts.
-    final normPalmCenter =
-        (normPts[0] + normPts[5] + normPts[9] + normPts[13] + normPts[17]) *
-        (1.0 / 5.0);
+    final normPalmCenter = normPts.length == 21
+        ? (normPts[0] + normPts[5] + normPts[9] + normPts[13] + normPts[17]) *
+              .2
+        : vm.Vector3(.5, .5, 0);
 
     final cThumb = _computeThumbCurl(pts, palmScale);
     final cIndex = _computeFingerCurl(pts, 5, 6, 7, 8, palmScale);
@@ -116,11 +149,15 @@ class VrCompactMudraSample {
     // Scale-invariant thumb contact channel.
     final thumbTip = pts[4];
     var contact = VrThumbContactChannel.none;
-    var bestRatio = 0.34;
+    final palm2 = palmScale * palmScale;
+    var bestDistance2 = .34 * .34 * palm2;
     void checkTip(int idx, VrThumbContactChannel ch) {
-      final r = (thumbTip - pts[idx]).length / palmScale;
-      if (r < bestRatio) {
-        bestRatio = r;
+      final distance2 = thumbTip.distanceToSquared(pts[idx]);
+      if (idx == 8 && cIndex < .24 && distance2 >= .24 * .24 * palm2) {
+        return;
+      }
+      if (distance2 < bestDistance2) {
+        bestDistance2 = distance2;
         contact = ch;
       }
     }
@@ -130,7 +167,7 @@ class VrCompactMudraSample {
     checkTip(16, VrThumbContactChannel.ringTip);
     checkTip(20, VrThumbContactChannel.littleTip);
     if (contact == VrThumbContactChannel.none &&
-        (thumbTip - palmCenter).length / palmScale < 0.36) {
+        thumbTip.distanceToSquared(palmCenter) < .36 * .36 * palm2) {
       contact = VrThumbContactChannel.palmCenter;
     }
 
@@ -183,7 +220,7 @@ class VrCompactMudraSample {
   /// 21-point landmarks yet.
   factory VrCompactMudraSample.fromCoarsePose({
     required ControllerHand hand,
-    required VrEMudraCameraRole cameraRole,
+    required VrVMudraCameraRole cameraRole,
     required double confidence,
     VrHandPosture posture = VrHandPosture.unknown,
     double openness = 0.5,
@@ -284,9 +321,9 @@ class VrCompactMudraSample {
   String toWireString() {
     final h = hand == ControllerHand.left ? 'L' : 'R';
     final r = switch (cameraRole) {
-      VrEMudraCameraRole.visorUltraWide => 'v',
-      VrEMudraCameraRole.joystickUpward => 'j',
-      VrEMudraCameraRole.desktopFaro => 'p',
+      VrVMudraCameraRole.visorUltraWide => 'v',
+      VrVMudraCameraRole.joystickUpward => 'j',
+      VrVMudraCameraRole.desktopFaro => 'p',
     };
     int q01(double v) => (v.clamp(0.0, 1.0) * 100).round();
     int qs1(double v) => (v.clamp(-1.0, 1.0) * 100).round();
@@ -304,7 +341,7 @@ class VrCompactMudraSample {
   /// Parses a compact wire string produced by [toWireString].
   static VrCompactMudraSample? tryParseWire(
     String? raw, {
-    VrEMudraCameraRole? roleOverride,
+    VrVMudraCameraRole? roleOverride,
   }) {
     if (raw == null || raw.isEmpty) return null;
     final parts = raw.split('|');
@@ -318,10 +355,10 @@ class VrCompactMudraSample {
     final role =
         roleOverride ??
         switch (parts[1]) {
-          'v' => VrEMudraCameraRole.visorUltraWide,
-          'j' => VrEMudraCameraRole.joystickUpward,
-          'p' => VrEMudraCameraRole.desktopFaro,
-          _ => VrEMudraCameraRole.joystickUpward,
+          'v' => VrVMudraCameraRole.visorUltraWide,
+          'j' => VrVMudraCameraRole.joystickUpward,
+          'p' => VrVMudraCameraRole.desktopFaro,
+          _ => VrVMudraCameraRole.joystickUpward,
         };
 
     final conf = int.tryParse(parts[2]);
@@ -461,14 +498,13 @@ class VrCompactMudraSample {
     vm.Vector3 up(vm.Vector3 p) => vm.Vector3(p.x, -p.y, p.z);
     final across = up(pts[17]) - up(pts[5]);
     final along = up(palmCenter) - up(pts[0]);
-    if (across.length2 < 1e-6 || along.length2 < 1e-6) {
-      return VrPalmOrientationZone.forward;
-    }
-    final raw = hand == ControllerHand.right
+    final n = hand == ControllerHand.right
         ? across.cross(along)
         : along.cross(across);
-    if (raw.length2 < 1e-6) return VrPalmOrientationZone.forward;
-    final n = raw.normalized();
+    // Only direction matters. A small well-resolved palm has a small normal.
+    if (n.length2 <= 1e-10 * across.length2 * along.length2) {
+      return VrPalmOrientationZone.forward;
+    }
     if (n.y.abs() >= n.x.abs() && n.y.abs() >= n.z.abs()) {
       return n.y > 0
           ? VrPalmOrientationZone.upwardSky

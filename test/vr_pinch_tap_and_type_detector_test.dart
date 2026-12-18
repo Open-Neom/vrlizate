@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:vrlizate/vrlizate.dart';
@@ -59,6 +61,42 @@ void main() {
       expect(near.toMudraSignature().thumbContact, VrThumbContactChannel.indexTip);
     });
 
+    test('float32 hand packets preserve all coordinates and finger contacts', () {
+      final image = Float32List.fromList([
+        for (final p in _makeHand21()) ...[p.x, p.y, p.z],
+      ]);
+      final world = Float32List.fromList([
+        for (final p in _makeHand21(ringRatio: .2)) ...[p.x, p.y, p.z],
+      ]);
+      List<Map<String, double>> legacy(Float32List xyz) => [
+        for (var i = 0; i < xyz.length; i += 3)
+          {'x': xyz[i], 'y': xyz[i + 1], 'z': xyz[i + 2]},
+      ];
+      VrHandLandmarks21? read(Object xyz, Object? metric) =>
+          VrHandLandmarks21.fromNativeMap({
+            'score': .91,
+            'handedness': 'left',
+            'landmarks': xyz,
+            'worldLandmarks': metric,
+            'arCorePalmDepthMeters': .42,
+          }, timestampMicros: 1234);
+      final before = read(legacy(image), legacy(world))!;
+      final after = read(image, world)!;
+      expect(after.hand, before.hand);
+      expect(after.confidence, before.confidence);
+      expect(after.landmarks, orderedEquals(before.landmarks));
+      expect(after.worldLandmarks, orderedEquals(before.worldLandmarks!));
+      expect(after.measuredPalmDepthMeters, .42);
+      expect(after.timestampMicros, 1234);
+      expect(after.allPinchStrengths, before.allPinchStrengths);
+      expect(after.dominantPinchFinger, VrPinchFinger.ringFinger);
+      expect(read(Float32List(62), world), isNull);
+      final invalid = Float32List.fromList(image)..[61] = double.nan;
+      expect(read(invalid, world), isNull);
+      expect(read(image, invalid)!.worldLandmarks, isNull);
+      expect(read(image, null)!.landmarks, orderedEquals(before.landmarks));
+    });
+
     test('parses native MediaPipe plugin hand map cleanly', () {
       final pts = _makeHand21(ringRatio: 0.20);
       final parsed = VrHandLandmarks21.fromNativeMap({
@@ -81,6 +119,49 @@ void main() {
   });
 
   group('VrPinchTapAndTypeDetector', () {
+    test('an approximate optical index click scales with either palm', () {
+      for (final side in ControllerHand.values) {
+        for (final size in [.07, .12, .22]) {
+          final detector = VrPinchTapAndTypeDetector();
+          var time = 0.0;
+          List<VrPinchEvent> sample(double openFraction, {bool optical = true}) {
+            final hand = VrHandLandmarks21(
+              hand: side,
+              landmarks: _makeHand21(
+                palmScale: size,
+                indexRatio: VrHandLandmarks21.openPinchRatio * openFraction,
+              ),
+            );
+            time += .02;
+            return detector.updateFromStrengths(
+              hand: side,
+              fingerStrengths: hand.allPinchStrengths,
+              indexClick: optical,
+              timeSeconds: time,
+              aimX: 0,
+              aimY: 0,
+            );
+          }
+
+          sample(.80);
+          sample(.76);
+          expect(detector.activeFingerFor(side), isNull);
+          sample(.7499); // The fingertips are still visibly apart.
+          expect(detector.activeFingerFor(side), VrPinchFinger.indexFinger);
+          for (final gap in [.755, .748, .765, .775]) {
+            expect(sample(gap), isEmpty);
+          }
+          final click = sample(.80);
+          expect(click.single.kind, VrPinchGestureKind.tap);
+          expect(click.single.hand, side);
+          expect(sample(.90), isEmpty);
+
+          sample(.7499, optical: false);
+          expect(detector.activeFingerFor(side), isNull);
+        }
+      }
+    });
+
     test('classifies quick Pinch Tap with 100 ms pre-pinch aim rewind & Double Tap', () {
       final detector = VrPinchTapAndTypeDetector();
 

@@ -74,25 +74,27 @@ final class VrHandGestureSnapshot {
   final bool ringExtended;
   final bool pinkyExtended;
 
+  /// Also used when thumb contact masks an extended index in the coarse pose.
+  static bool fingerExtendedAt(
+    List<vm.Vector3> points, int mcp, double palmScale,
+  ) {
+    final wrist = points[0];
+    final tip2 = points[mcp + 3].distanceToSquared(wrist);
+    return tip2 > points[mcp + 1].distanceToSquared(wrist) * (1.07 * 1.07) &&
+        tip2 > points[mcp].distanceToSquared(wrist) * (1.24 * 1.24) &&
+        tip2 >= palmScale * palmScale * (1.28 * 1.28);
+  }
+
   /// Scale-invariant classification directly from MediaPipe 21-point landmarks.
   factory VrHandGestureSnapshot.fromLandmarks21(VrHandLandmarks21 hand) {
     final pts = hand.worldLandmarks ?? hand.landmarks;
     final scale = hand.palmScale;
     final wrist = pts[0];
 
-    bool fingerExtended(int mcpIdx, int pipIdx, int tipIdx) {
-      final tipWrist = (pts[tipIdx] - wrist).length;
-      final pipWrist = (pts[pipIdx] - wrist).length;
-      final mcpWrist = (pts[mcpIdx] - wrist).length;
-      return tipWrist > pipWrist * 1.07 &&
-          tipWrist > mcpWrist * 1.24 &&
-          (tipWrist / scale) >= 1.28;
-    }
-
-    final indexExt = fingerExtended(5, 6, 8);
-    final middleExt = fingerExtended(9, 10, 12);
-    final ringExt = fingerExtended(13, 14, 16);
-    final pinkyExt = fingerExtended(17, 18, 20);
+    final indexExt = fingerExtendedAt(pts, 5, scale);
+    final middleExt = fingerExtendedAt(pts, 9, scale);
+    final ringExt = fingerExtendedAt(pts, 13, scale);
+    final pinkyExt = fingerExtendedAt(pts, 17, scale);
 
     final thumbToPinky = (pts[4] - pts[17]).length / scale;
     final thumbToIndexMcp = (pts[4] - pts[5]).length / scale;

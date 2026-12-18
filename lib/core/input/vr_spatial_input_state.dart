@@ -36,6 +36,7 @@ class VrSpatialInputState {
   VrInputSource? _moveSource;
   VrInputSource? _lookSource;
   VrInputSource? _pointerSource;
+  final Vector3 _handOrigin = Vector3.zero();
   double _laserX = 0;
   double _laserY = 0;
   final Vector3 _pointerForward = Vector3(0, 0, -1);
@@ -48,6 +49,7 @@ class VrSpatialInputState {
   }
 
   bool get pointerActive => _pointerActive;
+  VrInputSource? get pointerSource => _pointerActive ? _pointerSource : null;
 
   /// Copies only scalar/vector values; never retains a pooled event or map.
   void handleEvent(VrInputEvent event) {
@@ -91,6 +93,13 @@ class VrSpatialInputState {
       _pointerAge = 0;
       if (!event.active) return;
       _relativePointer = data?['relativeToHead'] == true;
+      final handOrigin = data?['handOrigin'];
+      if (event.source == VrInputSource.cameraHand &&
+          handOrigin is Vector3 && handOrigin.length2.isFinite) {
+        _handOrigin.setFrom(handOrigin);
+      } else {
+        _handOrigin.setZero();
+      }
       if (_relativePointer) {
         _laserX = _axis(data?['laserX'] ?? data?['x']);
         _laserY = _axis(data?['laserY'] ?? data?['y']);
@@ -183,7 +192,8 @@ class VrSpatialInputState {
 
   /// Writes the active controller ray, falling back to head gaze on release.
   /// A touch pad uses a head-relative frontal hemisphere; IMU/driver poses
-  /// supply a world-space direction. The origin is a 3DoF estimate, not 6DoF.
+  /// supply a world-space direction. A camera-hand event can additionally
+  /// provide its measured head-relative origin (+X right, +Y up, -Z forward).
   void writeRay(
     Ray out, {
     required Vector3 origin,
@@ -192,6 +202,11 @@ class VrSpatialInputState {
     required Vector3 up,
   }) {
     out.origin.setFrom(origin);
+    if (pointerSource == VrInputSource.cameraHand) {
+      out.origin.addScaled(screenRight, _handOrigin.x);
+      out.origin.addScaled(up, _handOrigin.y);
+      out.origin.addScaled(forward, -_handOrigin.z);
+    }
     if (!_pointerActive) {
       out.direction.setFrom(forward);
     } else if (!_relativePointer) {

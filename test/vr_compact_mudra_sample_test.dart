@@ -5,7 +5,7 @@ void main() {
   test('VrCompactMudraSample round-trips cleanly in under 64 ASCII bytes', () {
     const sample = VrCompactMudraSample(
       hand: ControllerHand.left,
-      cameraRole: VrEMudraCameraRole.joystickUpward,
+      cameraRole: VrVMudraCameraRole.joystickUpward,
       confidence: 0.92,
       thumbCurl: 0.45,
       indexCurl: 0.14,
@@ -29,7 +29,7 @@ void main() {
     final parsed = VrCompactMudraSample.tryParseWire(wire);
     expect(parsed, isNotNull);
     expect(parsed!.hand, ControllerHand.left);
-    expect(parsed.cameraRole, VrEMudraCameraRole.joystickUpward);
+    expect(parsed.cameraRole, VrVMudraCameraRole.joystickUpward);
     expect(parsed.confidence, closeTo(0.92, 0.011));
     expect(parsed.indexCurl, closeTo(0.14, 0.011));
     expect(parsed.ringCurl, closeTo(0.86, 0.011));

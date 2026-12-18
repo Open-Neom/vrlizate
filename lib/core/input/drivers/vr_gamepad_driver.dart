@@ -59,6 +59,13 @@ class VrGamepadDriver implements VrInputDriver {
     xKey: 0.0,
     yKey: 0.0,
   };
+  final Map<String, dynamic> _pointerPayload = <String, dynamic>{
+    'relativeToHead': true,
+    'laserX': 0.0,
+    'laserY': 0.0,
+    xKey: 0.0,
+    yKey: 0.0,
+  };
 
   VrInputSink? _sink;
 
@@ -189,5 +196,32 @@ class VrGamepadDriver implements VrInputDriver {
       data: _stickPayload,
       active: active,
     );
+  }
+
+  /// Forwards a head-relative 2D laser pointer offset in the -1..1 range for
+  /// one-handed VR pointer controllers (e.g. VR Box / VRPARK Y1 in pointer mode).
+  bool updatePointer(double x, double y, {required bool active}) {
+    final sink = _sink;
+    if (sink == null) return false;
+
+    final normalizedX = active && x.isFinite ? x.clamp(-1.0, 1.0).toDouble() : 0.0;
+    final normalizedY = active && y.isFinite ? y.clamp(-1.0, 1.0).toDouble() : 0.0;
+    _pointerPayload['relativeToHead'] = true;
+    _pointerPayload['laserX'] = normalizedX;
+    _pointerPayload['laserY'] = normalizedY;
+    _pointerPayload[xKey] = normalizedX;
+    _pointerPayload[yKey] = normalizedY;
+    return sink.emit(
+      type: VrInputType.pointerMove,
+      data: _pointerPayload,
+      active: active,
+    );
+  }
+
+  /// Emits a discrete recenter pulse from the hardware controller.
+  bool pulseRecenter() {
+    final sink = _sink;
+    if (sink == null) return false;
+    return sink.emit(type: VrInputType.recenter, active: true);
   }
 }
