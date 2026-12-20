@@ -645,7 +645,21 @@ class VrVMudraEngine {
   double _smoothedHandDepthMeters = 0.48;
   int? _lastFusionTimestampUs;
   VrCanonicalVMudra _pendingCandidate = VrCanonicalVMudra.none;
+  String? _pendingCustomId;
   int _pendingStreak = 0;
+  int? _lastProofUs;
+  static const _evidenceWindowUs = 250000;
+  final _lastVoteUs = List<int>.filled(VrVMudraCameraRole.values.length, -1);
+  final _visibleViews = List<VrVMudraCameraObservation?>.filled(
+    VrVMudraCameraRole.values.length,
+    null,
+  );
+
+  /// A settled pose still needs another independent camera capture.
+  bool get awaitingConfirmation =>
+      _pendingCandidate != VrCanonicalVMudra.none &&
+      (_pendingCandidate != _confirmedMudra ||
+          _pendingCustomId != _confirmedCustomId);
   VrCanonicalVMudra _confirmedMudra = VrCanonicalVMudra.none;
   String? _confirmedCustomId;
 
@@ -676,6 +690,10 @@ class VrVMudraEngine {
     _zoomOneEuro.reset();
     _dialOneEuro.reset();
     _pendingCandidate = VrCanonicalVMudra.none;
+    _pendingCustomId = null;
+    _lastProofUs = null;
+    _lastVoteUs.fillRange(0, _lastVoteUs.length, -1);
+    _visibleViews.fillRange(0, _visibleViews.length, null);
     _pendingStreak = 0;
     _confirmedMudra = VrCanonicalVMudra.none;
     _confirmedCustomId = null;
@@ -751,17 +769,57 @@ class VrVMudraEngine {
   /// Fuses observations from 1, 2, or all 3 cameras (`Visor + Joystick + PC`)
   /// using complementary viewpoint reliability weighting:
   /// `P_fused(m) = 1 - Π_k (1 - w_k * c_k)`.
+  ///
+  /// Supply [nowMicros] in the same monotonic domain as the captures to reject
+  /// expired/future votes and treat timestamp zero as a real first capture.
+  /// Without a clock, zero preserves the legacy frame-per-call convention.
+  /// Call [reset] when switching to a new clock epoch.
   VrVMudraFusionState fuseObservations(
     List<VrVMudraCameraObservation> observations, {
+    int? nowMicros,
     double minZoomRatio = 0.6,
     double maxZoomRatio = 100.0,
   }) {
-    final valid = observations
-        .where((o) => o.confidence >= 0.15)
-        .toList(growable: false);
+    // Each camera casts at most one vote, even if its packet was replayed.
+    final byCamera = <VrVMudraCameraRole, VrVMudraCameraObservation>{};
+    var newestTsUs = 0;
+    for (final incoming in observations) {
+      if (!incoming.confidence.isFinite ||
+          incoming.confidence < 0.15 ||
+          incoming.timestampMicros < 0 ||
+          (nowMicros != null &&
+              nowMicros - incoming.timestampMicros >= _evidenceWindowUs)) {
+        continue;
+      }
+      // Preserve the newest still-visible pose on reordering. A camera that
+      // has since disappeared cannot rejoin consensus by replaying its packet.
+      final index = incoming.cameraRole.index;
+      final clocked = incoming.timestampMicros > 0 || nowMicros != null;
+      final obs = clocked && incoming.timestampMicros <= _lastVoteUs[index]
+          ? _visibleViews[index]
+          : incoming;
+      if (obs == null) continue;
+      final stamp = obs.timestampMicros;
+      if (nowMicros != null && stamp > nowMicros) continue;
+      if (stamp > newestTsUs) newestTsUs = stamp;
+      final previous = byCamera[obs.cameraRole];
+      if (previous == null || stamp > previous.timestampMicros) {
+        byCamera[obs.cameraRole] = obs;
+      }
+    }
+    if (nowMicros == null && byCamera.length > 1) {
+      byCamera.removeWhere(
+        (_, obs) =>
+            obs.timestampMicros > 0 &&
+            newestTsUs - obs.timestampMicros >= _evidenceWindowUs,
+      );
+    }
+    final valid = byCamera.values;
+    _visibleViews.fillRange(0, _visibleViews.length, null);
     if (valid.isEmpty) {
       _pinchRollOrigins.fillRange(0, _pinchRollOrigins.length, null);
       _pendingCandidate = VrCanonicalVMudra.none;
+      _pendingCustomId = null;
       _pendingStreak = 0;
       _confirmedMudra = VrCanonicalVMudra.none;
       _confirmedCustomId = null;
@@ -781,10 +839,6 @@ class VrVMudraEngine {
     }
 
     // Compute adaptive dtSeconds from observation timestamps (default 60 Hz)
-    var newestTsUs = 0;
-    for (final obs in valid) {
-      if (obs.timestampMicros > newestTsUs) newestTsUs = obs.timestampMicros;
-    }
     var dtSeconds = 1.0 / 60.0;
     if (newestTsUs > 0 &&
         _lastFusionTimestampUs != null &&
@@ -917,20 +971,49 @@ class VrVMudraEngine {
       candidateCustomId = pair.$2;
     }
 
-    // Fast-path: immediate 0-frame confirmation when >=2 cameras agree with high confidence
-    final multiViewFastPath = winnerVoterCount >= 2 && bestConfidence >= 0.82;
-    if (candidateMudra == _pendingCandidate) {
-      _pendingStreak++;
-    } else {
+    // A fresh but unrelated view cannot confirm an old winning observation.
+    final voters = votersByKey[bestKey];
+    var freshWinner = false;
+    var proofUs = 0;
+    for (final obs in valid) {
+      final index = obs.cameraRole.index;
+      _visibleViews[index] = obs;
+      final stamp = obs.timestampMicros;
+      if ((stamp != 0 || nowMicros != null) && stamp <= _lastVoteUs[index]) {
+        continue;
+      }
+      _lastVoteUs[index] = stamp;
+      if (voters?.contains(obs.cameraRole) ?? false) {
+        freshWinner = true;
+        if (stamp > proofUs) proofUs = stamp;
+      }
+    }
+    if (candidateMudra != _pendingCandidate ||
+        candidateCustomId != _pendingCustomId) {
       _pendingCandidate = candidateMudra;
-      _pendingStreak = 1;
+      _pendingCustomId = candidateCustomId;
+      _pendingStreak = 0;
+    }
+    if (freshWinner) {
+      final previousProof = _lastProofUs;
+      if (awaitingConfirmation &&
+          previousProof != null &&
+          proofUs - previousProof >= _evidenceWindowUs) {
+        _pendingStreak = 0;
+      }
+      _lastProofUs = proofUs == 0 && nowMicros == null ? null : proofUs;
+      _pendingStreak++;
     }
     final previousMudra = _confirmedMudra;
-    if (multiViewFastPath ||
-        _pendingStreak >= activationConfirmFrames ||
-        candidateMudra == VrCanonicalVMudra.none) {
+    final multiViewFastPath =
+        freshWinner && winnerVoterCount >= 2 && bestConfidence >= 0.82;
+    if (multiViewFastPath || _pendingStreak >= activationConfirmFrames) {
       _confirmedMudra = candidateMudra;
       _confirmedCustomId = candidateCustomId;
+    } else if (candidateMudra != _confirmedMudra ||
+        candidateCustomId != _confirmedCustomId) {
+      _confirmedMudra = VrCanonicalVMudra.none;
+      _confirmedCustomId = null;
     }
 
     // Update continuous Prana Telescope Zoom (0.6x <-> 100x) via 1-Euro Filter + Lookahead
