@@ -477,7 +477,7 @@ class _PerHandPinchState {
 ///
 /// Works identically across:
 /// - **Mobile MediaPipe 21-point hands** (`updateFromLandmarks21`),
-/// - **Desktop Estación Faro / coarse 2D hands** (`updateFromStrengths`).
+/// - **Desktop Dock Station / coarse 2D hands** (`updateFromStrengths`).
 class VrPinchTapAndTypeDetector {
   /// Virtual index clicks use the remaining optical gap, relative to the same
   /// open-hand reference as [VrHandLandmarks21.pinchStrengthFor]. Both bounds
@@ -559,7 +559,7 @@ class VrPinchTapAndTypeDetector {
   }
 
   /// Updates detector state from normalized per-finger pinch strengths (`0..1`)
-  /// or a single scalar index pinch (from Desktop Faro / 2D fallback).
+  /// or a single scalar index pinch (from Dock Station / 2D fallback).
   List<VrPinchEvent> updateFromStrengths({
     required ControllerHand hand,
     required Map<VrPinchFinger, double> fingerStrengths,

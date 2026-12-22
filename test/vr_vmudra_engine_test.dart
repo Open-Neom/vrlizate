@@ -241,7 +241,7 @@ void main() {
       expect(singleState.activeMudra, VrCanonicalVMudra.gyanConfirm);
       expect(singleState.isMultiCameraVerified, isFalse);
 
-      // Tri-Camera agreement (Visor Ultra-Wide + Joystick Upward + PC Estación Faro)
+      // Tri-Camera agreement (Visor Ultra-Wide + Joystick Upward + PC Dock Station)
       final triState = engine.fuseObservations([
         VrVMudraCameraObservation(
           cameraRole: VrVMudraCameraRole.visorUltraWide,
@@ -254,7 +254,7 @@ void main() {
           rightHand: gyanRight,
         ),
         VrVMudraCameraObservation(
-          cameraRole: VrVMudraCameraRole.desktopFaro,
+          cameraRole: VrVMudraCameraRole.desktopDock,
           confidence: 0.68,
           rightHand: gyanRight,
         ),
@@ -288,7 +288,7 @@ void main() {
       final narrow = engine.fuseObservations(
         [
           VrVMudraCameraObservation(
-            cameraRole: VrVMudraCameraRole.desktopFaro,
+            cameraRole: VrVMudraCameraRole.desktopDock,
             confidence: 0.85,
             leftHand: leftPinch,
             rightHand: rightPinch,
@@ -305,7 +305,7 @@ void main() {
       final wide = engine.fuseObservations(
         [
           VrVMudraCameraObservation(
-            cameraRole: VrVMudraCameraRole.desktopFaro,
+            cameraRole: VrVMudraCameraRole.desktopDock,
             confidence: 0.85,
             leftHand: leftPinch,
             rightHand: rightPinch,

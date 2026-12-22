@@ -57,7 +57,7 @@ void main() {
       }
 
       return <CalibratedCameraView>[
-        makeCam('pc_faro', Vector3(0.0, 1.20, 0.0), 0.0),
+        makeCam('pc_dock', Vector3(0.0, 1.20, 0.0), 0.0),
         makeCam('visor_front', Vector3(-0.45, 1.55, 0.20), -0.32),
         makeCam('joy_front', Vector3(0.48, 1.05, 0.25), 0.35),
         makeCam('aux_side', Vector3(0.85, 1.30, 0.45), 0.55),
@@ -103,7 +103,7 @@ void main() {
       expect(res!.pointWorld.distanceTo(truth), lessThan(0.002));
       expect(
         res.perCameraWeights['joy_front']!,
-        lessThan(res.perCameraWeights['pc_faro']! * 0.15),
+        lessThan(res.perCameraWeights['pc_dock']! * 0.15),
       );
     });
   });

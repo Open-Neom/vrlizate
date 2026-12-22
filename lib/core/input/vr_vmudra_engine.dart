@@ -64,10 +64,10 @@ enum VrVMudraCameraRole {
     occlusionComplementaryBonus: 0.18,
   ),
 
-  /// PC Estación Faro webcam facing the user frontally (3rd-person view).
+  /// PC Dock Station webcam facing the user frontally (3rd-person view).
   /// Captures full bimanual span and hands outside the visor's optical frustum.
-  desktopFaro(
-    id: 'desktop_faro',
+  desktopDock(
+    id: 'desktop_dock',
     baseReliabilityWeight: 0.88,
     occlusionComplementaryBonus: 0.16,
   );
@@ -308,7 +308,7 @@ class VrHandMudraSignature {
     );
   }
 
-  /// Lightweight constructor for coarse vision streams (e.g. Desktop Faro or
+  /// Lightweight constructor for coarse vision streams (e.g. Dock Station or
   /// low-power mobile detector providing pinch strength + 3D wrist/tip pose).
   factory VrHandMudraSignature.fromCoarsePose({
     required ControllerHand hand,
@@ -599,7 +599,7 @@ extension VrVMudraInput on VrInputEvent {
 /// Combines observations from up to three complementary viewpoints:
 /// 1. [VrVMudraCameraRole.visorUltraWide] (Visor `0.5x–0.6x` Ultra-Wide),
 /// 2. [VrVMudraCameraRole.joystickUpward] (Joystick upward camera), and
-/// 3. [VrVMudraCameraRole.desktopFaro] (PC Estación Faro webcam).
+/// 3. [VrVMudraCameraRole.desktopDock] (PC Dock Station webcam).
 class VrVMudraEngine {
   /// Builds a gesture payload readable by current and older world players.
   static Map<String, dynamic> inputData(String id, Map<String, dynamic> data) =>
@@ -1165,7 +1165,7 @@ class VrHandRoiBounds {
     vMax: 0.96,
   );
 
-  /// Dynamic torso-anchored ROI for PC Estación Faro (`~25%` of `1280×720` frame ->
+  /// Dynamic torso-anchored ROI for PC Dock Station (`~25%` of `1280×720` frame ->
   /// **75% pixel reduction** once torso/head center is localized).
   factory VrHandRoiBounds.desktopTorsoAnchored({
     double centerU = 0.50,
@@ -1225,7 +1225,7 @@ class VrTriCameraSensingSchedule {
   static const double maxHandSensingZoomRatio = 1.80;
 
   /// Head yaw angle (`75°` in radians) beyond which the user has turned away
-  /// from the Desktop Faro webcam and wakes local Visor/Joystick CV.
+  /// from the Dock Station webcam and wakes local Visor/Joystick CV.
   static const double desktopTurnAwayYawRadians = 75.0 * math.pi / 180.0;
 
   factory VrTriCameraSensingSchedule.compute({

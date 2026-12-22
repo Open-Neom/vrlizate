@@ -6,7 +6,7 @@
 
 ![Arquitectura de vrlizate](doc/overview.png)
 
-Motor core 3D/VR Open Source en **Flutter y Dart** para crear experiencias inmersivas desde un smartphone común (modo **1D** portátil, **2D** visor + mando o **3D** Estación Faro) — sin Unity, sin Unreal y sin dependencias propietarias.
+Motor core 3D/VR Open Source en **Flutter y Dart** para crear experiencias inmersivas desde un smartphone común (modo **1D** portátil, **2D** visor + mando o **3D** Dock Station) — sin Unity, sin Unreal y sin dependencias propietarias.
 
 > Versión actual: **1.13.0**. Consulta [CHANGELOG.md](CHANGELOG.md) para las notas de versión y [ARCHITECTURE.md](ARCHITECTURE.md) para la arquitectura interna detallada.
 

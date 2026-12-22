@@ -16,7 +16,7 @@ import 'vr_hand_gesture_and_swim.dart' show VrHandPosture;
 /// observation produced locally on ANY camera node:
 /// - **`C1` (`visorUltraWide`)** — 1D / 2D / 3D Visor smartphone camera,
 /// - **`C3` (`joystickUpward`)** — 2D-A / 3D Smartphone Joystick upward camera,
-/// - **`C_PC` (`desktopFaro`)** — 2D-B / 3D PC Estación Faro frontal webcam.
+/// - **`C_PC` (`desktopDock`)** — 2D-B / 3D PC Dock Station frontal webcam.
 ///
 /// Carrying continuous 5-digit curls, thumb-contact channel, palm zone, index
 /// compass vector, and knuckle-relative Finger-Walk phase avoids transmitting
@@ -216,7 +216,7 @@ class VrCompactMudraSample {
   }
 
   /// Lightweight fallback sample when a remote camera node (such as legacy
-  /// Desktop Faro or coarse Joystick vision) provides posture/pinch without
+  /// Dock Station or coarse Joystick vision) provides posture/pinch without
   /// 21-point landmarks yet.
   factory VrCompactMudraSample.fromCoarsePose({
     required ControllerHand hand,
@@ -323,7 +323,7 @@ class VrCompactMudraSample {
     final r = switch (cameraRole) {
       VrVMudraCameraRole.visorUltraWide => 'v',
       VrVMudraCameraRole.joystickUpward => 'j',
-      VrVMudraCameraRole.desktopFaro => 'p',
+      VrVMudraCameraRole.desktopDock => 'p',
     };
     int q01(double v) => (v.clamp(0.0, 1.0) * 100).round();
     int qs1(double v) => (v.clamp(-1.0, 1.0) * 100).round();
@@ -357,7 +357,7 @@ class VrCompactMudraSample {
         switch (parts[1]) {
           'v' => VrVMudraCameraRole.visorUltraWide,
           'j' => VrVMudraCameraRole.joystickUpward,
-          'p' => VrVMudraCameraRole.desktopFaro,
+          'p' => VrVMudraCameraRole.desktopDock,
           _ => VrVMudraCameraRole.joystickUpward,
         };
 

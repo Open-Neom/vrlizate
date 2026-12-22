@@ -4,7 +4,7 @@ import 'package:vrlizate/vrlizate.dart';
 void main() {
   const visor = VrVMudraCameraRole.visorUltraWide;
   const joystick = VrVMudraCameraRole.joystickUpward;
-  const faro = VrVMudraCameraRole.desktopFaro;
+  const dock = VrVMudraCameraRole.desktopDock;
   const grasp = VrCanonicalVMudra.telarWeaveGrab;
   const idle = VrCanonicalVMudra.none;
   VrVMudraCameraObservation sample(
@@ -26,7 +26,7 @@ void main() {
       final first = sample(visor, 1000000);
       expect(engine.fuseObservations([first, first]).activeMudra, idle);
       expect(engine.awaitingConfirmation, isTrue);
-      for (final camera in [joystick, faro]) {
+      for (final camera in [joystick, dock]) {
         expect(
           engine.fuseObservations([
             first,
@@ -57,7 +57,7 @@ void main() {
   );
 
   test('only independent cameras fast-confirm a gesture', () {
-    for (final camera in [joystick, faro]) {
+    for (final camera in [joystick, dock]) {
       final engine = VrVMudraEngine();
       final weak = sample(visor, 1000000, confidence: .4);
       expect(engine.fuseObservations([weak, weak]).activeMudra, idle);
@@ -76,11 +76,11 @@ void main() {
       final engine = VrVMudraEngine();
       final first = sample(visor, 1000000);
       expect(engine.fuseObservations([first]).activeMudra, idle);
-      final next = engine.fuseObservations([first, sample(faro, 1250000)]);
+      final next = engine.fuseObservations([first, sample(dock, 1250000)]);
       expect(next.activeMudra, idle);
-      expect(next.contributingCameras, {faro});
+      expect(next.contributingCameras, {dock});
       expect(
-        engine.fuseObservations([sample(faro, 1290000)]).activeMudra,
+        engine.fuseObservations([sample(dock, 1290000)]).activeMudra,
         grasp,
       );
     },
@@ -126,11 +126,11 @@ void main() {
         if (!disappeared) sample(visor, 1020000, candidate: null),
       ]);
       expect(
-        engine.fuseObservations([first, sample(faro, 1040000)]).activeMudra,
+        engine.fuseObservations([first, sample(dock, 1040000)]).activeMudra,
         idle,
       );
       expect(
-        engine.fuseObservations([sample(faro, 1080000)]).activeMudra,
+        engine.fuseObservations([sample(dock, 1080000)]).activeMudra,
         grasp,
       );
     }
